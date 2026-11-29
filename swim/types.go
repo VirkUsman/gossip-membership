@@ -45,6 +45,10 @@ type Update struct {
 	From string `json:"f,omitempty"`
 }
 
+func (u Update) valid() bool {
+	return u.ID != "" && u.State >= StateAlive && u.State <= StateLeft
+}
+
 // Member is a snapshot of one entry in the membership table.
 type Member struct {
 	ID          string

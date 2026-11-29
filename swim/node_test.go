@@ -158,3 +158,18 @@ func TestEventsFireOnTransitions(t *testing.T) {
 		t.Fatalf("NumUp %d, want 1 after x died", n.NumUp())
 	}
 }
+
+func TestMalformedUpdatesAreIgnored(t *testing.T) {
+	clk := &fakeClock{t: time.Unix(1000, 0)}
+	n := newTestNode(t, "self", clk)
+	n.mu.Lock()
+	for _, u := range []Update{{ID: "", State: StateAlive}, {ID: "x", State: 0}, {ID: "x", State: 9}} {
+		if n.apply(u, true) {
+			t.Errorf("accepted %+v", u)
+		}
+	}
+	n.mu.Unlock()
+	if len(n.Members()) != 1 {
+		t.Fatalf("table grew from malformed input: %+v", n.Members())
+	}
+}

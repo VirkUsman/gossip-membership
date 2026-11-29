@@ -191,6 +191,9 @@ func (n *Node) removeMember(m *member) {
 // and queues it for dissemination if it changed anything and gossip is true.
 // It reports whether the table changed. Callers hold n.mu.
 func (n *Node) apply(u Update, gossip bool) bool {
+	if !u.valid() {
+		return false
+	}
 	now := n.cfg.Now()
 	if u.ID == n.cfg.ID {
 		return n.applySelf(u)
