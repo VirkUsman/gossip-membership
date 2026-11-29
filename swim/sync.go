@@ -138,7 +138,8 @@ func (n *Node) housekeeping(now time.Time) {
 		n.nextSync = now.Add(n.cfg.SyncInterval)
 		if t := n.randomMembers(1); len(t) == 1 {
 			target := t[0]
-			n.cfg.Go(func() {
+			// run after the lock is released: syncWith takes it again
+			n.deferred = append(n.deferred, func() {
 				ctx, cancel := context.WithTimeout(context.Background(), n.cfg.ProbeInterval*5)
 				defer cancel()
 				_ = n.syncWith(ctx, target)

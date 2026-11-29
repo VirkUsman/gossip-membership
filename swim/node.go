@@ -31,6 +31,8 @@ type Node struct {
 	suspect map[string]*member
 	q       *broadcastQueue
 	events  []Event
+	// deferred work to start once the lock is released
+	deferred []func()
 
 	// probing, see probe.go
 	probeOrder []string

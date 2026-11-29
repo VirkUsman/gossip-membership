@@ -98,8 +98,13 @@ func (n *Node) Tick() {
 	n.mu.Lock()
 	n.tick()
 	evs := n.takeEvents()
+	jobs := n.deferred
+	n.deferred = nil
 	n.mu.Unlock()
 	n.flush(evs)
+	for _, f := range jobs {
+		n.cfg.Go(f)
+	}
 }
 
 func (n *Node) tick() {
@@ -160,7 +165,7 @@ func (n *Node) finishProbe(now time.Time) {
 	// every helper that stayed silent, since silence from helpers points at
 	// our own network rather than at the target
 	n.bumpHealth(1 + (p.expected - p.nacks))
-	if m := n.table[p.target]; m != nil && m.state == StateAlive {
+	if m := n.table[p.target]; m != nil && (m.state == StateAlive || m.state == StateSuspect) {
 		n.apply(Update{ID: p.target, State: StateSuspect, Incarnation: m.inc, From: n.cfg.ID}, true)
 	}
 }
