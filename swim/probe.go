@@ -110,6 +110,7 @@ func (n *Node) tick() {
 	n.advanceProbe(now)
 	n.expireSuspicions(now)
 	n.expireRelays(now)
+	n.housekeeping(now)
 }
 
 func (n *Node) advanceProbe(now time.Time) {
