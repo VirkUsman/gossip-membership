@@ -37,22 +37,26 @@ func TestSuspectedNodeRefutesWithHigherIncarnation(t *testing.T) {
 	for _, h := range net.Live() {
 		net.Unblock(victim, h.ID)
 	}
+	// the refutation must reach everyone: same incarnation, alive, in every table
 	if _, ok := net.RunUntil(time.Minute, func() bool {
-		return net.Host(victim).Node.Incarnation() > 0 && net.AllSee([]string{victim}, swim.StateAlive)
+		inc := net.Host(victim).Node.Incarnation()
+		if inc == 0 {
+			return false
+		}
+		for _, h := range net.Live() {
+			if m, _ := h.Node.State(victim); m.State != swim.StateAlive || m.Incarnation != inc {
+				return false
+			}
+		}
+		return true
 	}); !ok {
-		t.Fatalf("victim never cleared its name: incarnation %d", net.Host(victim).Node.Incarnation())
+		t.Fatalf("victim never cleared its name everywhere: incarnation %d", net.Host(victim).Node.Incarnation())
 	}
 	if suspects == 0 {
 		t.Fatal("scenario never produced a suspicion, so it proved nothing")
 	}
 	if deaths != 0 {
 		t.Fatalf("victim was declared dead %d times despite refuting", deaths)
-	}
-	for _, h := range net.Live() {
-		m, _ := h.Node.State(victim)
-		if h.ID != victim && m.Incarnation != net.Host(victim).Node.Incarnation() {
-			t.Errorf("%s sees incarnation %d, victim is at %d", h.ID, m.Incarnation, net.Host(victim).Node.Incarnation())
-		}
 	}
 }
 

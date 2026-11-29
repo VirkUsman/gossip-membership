@@ -19,6 +19,18 @@ const round = time.Second
 
 type stat struct{ sum, max float64 }
 
+// quietNet is a network whose nodes run no periodic anti-entropy, so the
+// numbers are the probe and piggyback path alone.
+func quietNet(seed int64) *simnet.Network {
+	net := simnet.New(seed)
+	net.NewConfig = func(id string) swim.Config {
+		c := swim.DefaultConfig(id)
+		c.SyncInterval = 0
+		return c
+	}
+	return net
+}
+
 func (s *stat) add(v float64) {
 	s.sum += v
 	if v > s.max {
@@ -35,7 +47,7 @@ func BenchmarkCrashConvergence(b *testing.B) {
 			var rounds, pkts stat
 			for i := 0; i < b.N; i++ {
 				b.StopTimer()
-				net := simnet.New(int64(i + 1))
+				net := quietNet(int64(i + 1))
 				if _, err := net.Bootstrap(size, 5*time.Minute); err != nil {
 					b.Fatal(err)
 				}
@@ -69,7 +81,7 @@ func BenchmarkJoinConvergence(b *testing.B) {
 			var rounds stat
 			for i := 0; i < b.N; i++ {
 				b.StopTimer()
-				net := simnet.New(int64(i + 1))
+				net := quietNet(int64(i + 1))
 				if _, err := net.Bootstrap(size, 5*time.Minute); err != nil {
 					b.Fatal(err)
 				}

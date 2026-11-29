@@ -222,6 +222,13 @@ func (n *Node) handle(m *Message) {
 	for _, u := range m.Updates {
 		n.apply(u, true)
 	}
+	// A datagram from a member we have never heard of is proof it exists.
+	// Without this, a node whose join announcement used up its retransmits
+	// before reaching us stays invisible to us for good when anti-entropy
+	// is off: we never probe it, and it only ever probes us.
+	if _, known := n.table[m.From]; !known && m.From != "" {
+		n.apply(Update{ID: m.From, State: StateAlive}, true)
+	}
 	switch m.Type {
 	case MsgPing:
 		n.send(m.From, &Message{Type: MsgAck, Seq: m.Seq})
