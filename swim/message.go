@@ -67,38 +67,40 @@ func updateSize(u Update) int {
 	return len(b) + 1
 }
 
-// EncodeBounded encodes m with as many of the candidate updates as fit in
-// maxSize bytes. Updates already on m (mandatory ones) are always kept. It
-// returns the packet and how many candidates were used.
-func EncodeBounded(m *Message, candidates []Update, maxSize int) ([]byte, int, error) {
+// Pack encodes m and then fills the remaining space with updates. pick is
+// called once with a fits function that answers whether one more update still
+// fits in maxSize bytes; it must stop at the first update that does not.
+// Updates already on m are always kept.
+func Pack(m *Message, maxSize int, pick func(fits func(Update) bool) []Update) ([]byte, error) {
 	base, err := Encode(m)
 	if err != nil {
-		return nil, 0, err
+		return nil, err
 	}
 	if len(base) > maxSize {
-		return nil, 0, ErrTooLarge
+		return nil, ErrTooLarge
 	}
-	used := 0
 	budget := maxSize - len(base)
-	if len(m.Updates) == 0 && len(candidates) > 0 {
+	if len(m.Updates) == 0 {
 		// the "u":[] wrapper costs a few bytes the first time
 		budget -= len(`,"u":[]`)
 	}
-	for _, u := range candidates {
+	fits := func(u Update) bool {
 		sz := updateSize(u)
 		if sz > budget {
-			break
+			return false
 		}
 		budget -= sz
-		used++
+		return true
 	}
-	m.Updates = append(m.Updates, candidates[:used]...)
+	if pick != nil {
+		m.Updates = append(m.Updates, pick(fits)...)
+	}
 	out, err := Encode(m)
 	if err != nil {
-		return nil, 0, err
+		return nil, err
 	}
 	if len(out) > maxSize {
-		return nil, 0, ErrTooLarge
+		return nil, ErrTooLarge
 	}
-	return out, used, nil
+	return out, nil
 }
