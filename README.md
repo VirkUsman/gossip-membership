@@ -49,13 +49,13 @@ Each iteration builds a fresh cluster with seed 1, 2, 3, ... 50, lets it settle,
 
 | Nodes | Crash: rounds until every live node says dead (mean / max) | Join: rounds until every node knows the newcomer (mean / max) | Packets per node per round |
 |---|---|---|---|
-| 10 | 8.5 / 12.0 | 2.5 / 3.1 | 2.5 |
-| 50 | 13.2 / 24.0 | 4.2 / 5.0 | 2.1 |
-| 100 | 16.2 / 25.0 | 4.8 / 6.0 | 2.0 |
+| 10 | 8.4 / 12.0 | 2.5 / 3.05 | 2.5 |
+| 50 | 15.0 / 24.0 | 4.3 / 8.0 | 2.1 |
+| 100 | 19.5 / 39.0 | 4.7 / 5.0 | 2.0 |
 
 Crash detection time is mostly the suspicion timer, not dissemination. The floor is `4 * max(1, log10 n)` rounds (4.0, 6.8 and 8.0 for these sizes) and the timer starts at six times that, so how fast it falls depends on how many other members probe the victim and add their accusations. Join is fast because the seed learns the newcomer from the TCP sync and the rest learn by piggyback. Packet cost stays at about one ping and one ack per node per round at every size.
 
-The benchmarks run with anti-entropy off (`SyncInterval` is only set in the daemon defaults), so the join figure is gossip alone.
+The benchmarks switch anti-entropy off (`SyncInterval = 0`), so these figures are the probe and piggyback path alone. The maximum is a single seed, and the spread between mean and maximum is wide: at 100 nodes one seed needed 39 rounds because few members happened to probe the victim early, so the suspicion timer shrank slowly.
 
 ### False positives under packet loss
 
@@ -68,22 +68,22 @@ go test ./simnet -v -run 'Loss|Indirect'
 | Loss per packet | Suspicions | Death verdicts on live nodes |
 |---|---|---|
 | 5% | 177 | 0 |
-| 10% | 1,272 | 0 |
-| 20% | 8,473 | 23 (0.0026 per node-round) |
-| 30% | 8,010 | 472 (0.0524 per node-round) |
+| 10% | 1,275 | 0 |
+| 20% | 8,142 | 10 (0.0011 per node-round) |
+| 30% | 7,574 | 684 (0.0760 per node-round) |
 
-At 10% loss, asking three helpers instead of none cut suspicions from 16,165 to 1,272, a factor of 12.7. The tests assert zero death verdicts up to 10% and a rate below 1% per node-round at 20%. The 30% row is logged and not asserted: plain SWIM with these timers does give up on live nodes at that loss, and the table says so.
+At 10% loss, asking three helpers instead of none cut suspicions from 15,567 to 1,275, a factor of 12.2. The tests assert zero death verdicts up to 10% and a rate below 1% per node-round at 20%. The 30% row is logged and not asserted: plain SWIM with these timers does give up on live nodes at that loss, and the table says so.
 
 ### Scenarios
 
 | Scenario | Result (seeded, from the test log) |
 |---|---|
-| Crash of one node at 5, 20, 50 nodes | all live nodes agree it is dead after 6.2, 10.0 and 11.0 rounds, and no other node is wrongly dead |
+| Crash of one node at 5, 20, 50 nodes | all live nodes agree it is dead after 6.2, 10.0 and 14.0 rounds, and no other node is wrongly dead |
 | Suspected node refutes | its outgoing packets are dropped for 3 rounds, it is suspected, it bumps its incarnation, and nobody declares it dead. The same silence without the refutation ends in a death verdict |
-| Symmetric partition, 10 + 10 nodes | each side declares the other dead; 16 rounds after the heal every node lists every node as alive |
+| Symmetric partition, 10 + 10 nodes | each side declares the other dead; 15 rounds after the heal every node lists every node as alive |
 | One-way blocks between two pairs | no death verdicts in 5 minutes, because indirect probes find another path |
 | One whole group unable to send | the rest declares it dead, and it rejoins after the link is repaired |
-| Churn, 30 nodes, 120 rounds | 26 to 31 crashes, 12 to 14 leaves, 23 to 26 restarts and 17 to 26 new nodes across three seeds; the live nodes agree on exactly the live set 3.1, 7.95 and 15.05 rounds after the churn stops |
+| Churn, 30 nodes, 120 rounds | 26 to 31 crashes, 12 to 14 leaves, 23 to 26 restarts and 17 to 26 new nodes across three seeds; the live nodes agree on exactly the live set 6.95, 9.05 and 54.05 rounds after the churn stops |
 | Same seed twice | identical event trace (SHA-256 over every membership event with its time); a different seed gives a different one |
 
 ### Real UDP
@@ -92,13 +92,14 @@ At 10% loss, asking three helpers instead of none cut suspicions from 16,165 to 
 
 ### Tests
 
-`go test -race ./...` reports 50 passing tests: 42 top-level plus 8 subtests of the merge-rule table. There is also a fuzz target for the packet decoder and state-sync handler (`go test ./swim -run xxx -fuzz FuzzDecode`), which ran for 15 s locally with no failures.
+`go test -race ./...` reports 51 passing tests: 43 top-level plus 8 subtests of the merge-rule table. There is also a fuzz target for the packet decoder and state-sync handler (`go test ./swim -run xxx -fuzz FuzzDecode`), which ran for 15 s locally with no failures.
 
 ## Design decisions
 
 - **Passive node, injected clock.** The protocol is a function of `Tick` and `HandlePacket`, not of goroutines and timers. That is what makes the simulator exact and the failure tests repeatable, and it keeps the race detector useful on the real transport, where several goroutines call in.
 - **Incarnation outbids, it never negates.** A suspect or dead statement about us at incarnation i is answered with an alive statement at i+1. A restarted node that comes back at incarnation 0 learns its old record from the join sync and outbids it the same way, so no persistent storage is needed.
-- **Failed probes count as confirmations.** The first version only raised a suspicion when the target was still alive in the local table. Members that already held the target as suspect through gossip then never added their own accusation, so no timer ever shortened and detection took 27 rounds at 5, 20 and 50 nodes. Counting every failed probe of a suspect as a confirmation brought it to 6.2, 10.0 and 11.0 rounds.
+- **Failed probes count as confirmations.** The first version only raised a suspicion when the target was still alive in the local table. Members that already held the target as suspect through gossip then never added their own accusation, so no timer ever shortened and detection took 27 rounds at 5, 20 and 50 nodes. Counting every failed probe of a suspect as a confirmation brought it to 6.2, 10.0 and 11.0 rounds in that run.
+- **A datagram from a stranger adds the stranger.** With anti-entropy off, seed 15 of a 10-node bootstrap left one node permanently unaware of another: the newcomer's announcement ran out of retransmits before reaching it, and it never probed a member it did not know. The benchmark run exposed this, since it failed to bootstrap at all. Any packet from an unknown sender now adds it as alive, and `TestClusterFormsFromGossipAloneAcrossSeeds` runs 60 seeds.
 - **State sync does not re-gossip.** What a seed returns on join is already being spread by the seed, so the joiner merges it without queueing it. The seed does queue what the joiner sent, which is how a join reaches the cluster.
 - **Datagrams are JSON.** It is larger than a binary format, and the size budget accounts for that. It keeps the wire readable while the protocol is being tested.
 
